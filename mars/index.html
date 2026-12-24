@@ -1,0 +1,88 @@
+---
+layout: null
+sitemap: false
+---
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#150a26">
+<title>Mars</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html{background:#150a26}
+body{min-height:100svh;display:grid;place-content:center;justify-items:center;gap:44px;padding:24px;
+ color:#fdebc8;font:500 19px/1.4 ui-rounded,system-ui,sans-serif;text-align:center;
+ background:radial-gradient(circle at 50% 42%,#5b1a55,#2b0f3c 45%,#150a26 75%)}
+.planet{width:150px;height:150px;border-radius:50%;
+ background:radial-gradient(circle at 36% 30%,#ffb35c,#e4572e 38%,#8d2147 72%,#3a0f45);
+ box-shadow:0 0 0 2px #ffb35c66,0 0 34px 6px #ff7a3cb0,0 0 110px 34px #d1306a70}
+.laedt .planet{animation:atmen 3s ease-in-out infinite alternate}
+@keyframes atmen{to{transform:scale(1.06);opacity:.82}}
+button{font:inherit;font-weight:700;color:#5a1240;background:#fdebc8;border:0;border-radius:99px;padding:15px 34px;touch-action:manipulation}
+[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.planet{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="planet"></div>
+<p id="status" role="status"></p>
+<button id="nochmal" hidden>Nochmal</button>
+<script>
+(() => {
+  const STILLSTAND = 12000;
+  const status = document.getElementById("status");
+  const nochmal = document.getElementById("nochmal");
+
+  const zeige = (text, { laedt = false, knopf = false } = {}) => {
+    status.textContent = text;
+    nochmal.hidden = !knopf;
+    document.body.classList.toggle("laedt", laedt);
+  };
+
+  // The timer restarts with every received chunk, so a slow but working connection is not cut off.
+  const hole = async () => {
+    const abbruch = new AbortController();
+    let uhr;
+    const weiter = () => { clearTimeout(uhr); uhr = setTimeout(() => abbruch.abort(), STILLSTAND); };
+    weiter();
+    try {
+      const antwort = await fetch("karte.bin", { signal: abbruch.signal });
+      if (!antwort.ok) throw new Error(antwort.status);
+      const leser = antwort.body.getReader();
+      const teile = [];
+      for (let t; !(t = await leser.read()).done;) { teile.push(t.value); weiter(); }
+      return new Uint8Array(await new Blob(teile).arrayBuffer());
+    } finally {
+      clearTimeout(uhr);
+    }
+  };
+
+  const schluessel = async () => {
+    const roh = atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/"));
+    return crypto.subtle.importKey("raw", Uint8Array.from(roh, c => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+  };
+
+  const starte = async () => {
+    zeige("Triebwerke starten …", { laedt: true });
+    let key, daten, seite;
+    try { key = await schluessel(); } catch { return zeige("Bitte den QR-Code noch einmal scannen."); }
+    try { daten = await hole().catch(hole); } catch { return zeige("Keine Verbindung", { knopf: true }); }
+    try {
+      seite = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: daten.subarray(0, 12) }, key, daten.subarray(12)));
+    } catch { return zeige("Bitte den QR-Code noch einmal scannen."); }
+    document.open();
+    document.write(seite);
+    document.close();
+  };
+
+  nochmal.onclick = starte;
+  addEventListener("hashchange", () => location.reload());
+  starte();
+})();
+</script>
+</body>
+</html>
